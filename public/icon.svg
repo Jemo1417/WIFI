@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="madarBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E3A8A"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#madarBg)"/>
+  <!-- Shield Silhouette -->
+  <path d="M256 84L388 134V242C388 326 330 398 256 428C182 398 124 326 124 242V134L256 84Z" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="18" stroke-linejoin="round"/>
+  <!-- Wi-Fi Arcs inside Shield -->
+  <path d="M168 228C192 204 222 192 256 192C290 192 320 204 344 228" fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round"/>
+  <path d="M198 268C214 252 234 244 256 244C278 244 298 252 314 268" fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round"/>
+  <circle cx="256" cy="316" r="22" fill="#38BDF8"/>
+</svg>

@@ -1,0 +1,144 @@
+{
+  "entities": {
+    "UserNetworkSettings": {
+      "title": "UserNetworkSettings",
+      "description": "Persistent router, Wi-Fi, device, schedule, and security settings owned by a single authenticated user and protected against deletion.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the authenticated user who owns these network settings.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "settingsProtected": {
+          "type": "boolean",
+          "description": "Locks settings against accidental reset or erasure."
+        },
+        "theme": {
+          "type": "string",
+          "description": "Preferred UI color theme.",
+          "enum": ["light", "dark"],
+          "maxLength": 16
+        },
+        "routerModel": {
+          "type": "string",
+          "description": "Router hardware model name.",
+          "maxLength": 100
+        },
+        "firmwareVersion": {
+          "type": "string",
+          "description": "Installed router firmware version string.",
+          "maxLength": 40
+        },
+        "firmwareUpToDate": {
+          "type": "boolean",
+          "description": "Whether the latest security patch has been applied."
+        },
+        "gatewayIp": {
+          "type": "string",
+          "description": "Private LAN gateway IPv4 address.",
+          "maxLength": 45
+        },
+        "wanIp": {
+          "type": "string",
+          "description": "External WAN IPv4 address.",
+          "maxLength": 45
+        },
+        "uptimeHours": {
+          "type": "number",
+          "description": "Continuous router uptime in hours."
+        },
+        "lastRestartAt": {
+          "type": "string",
+          "description": "Formatted timestamp of the last network restart.",
+          "maxLength": 40
+        },
+        "lastBackupAt": {
+          "type": "string",
+          "description": "Formatted timestamp of the last exported backup.",
+          "maxLength": 64
+        },
+        "scheduleManualOverride": {
+          "type": "boolean",
+          "description": "Whether sleep schedules are temporarily overridden."
+        },
+        "wifi": {
+          "type": "object",
+          "description": "Wi-Fi identity, password, visibility, bands, channels, and guest network settings."
+        },
+        "security": {
+          "type": "object",
+          "description": "Firewall, access policy, PIN lock, cyber hardening switches, and emergency alert settings."
+        },
+        "schedules": {
+          "type": "array",
+          "description": "Bounded list of up to 25 Wi-Fi sleep schedules."
+        },
+        "devices": {
+          "type": "array",
+          "description": "Bounded list of up to 60 tracked and blocked network devices."
+        },
+        "speedHistory": {
+          "type": "array",
+          "description": "Bounded list of up to 20 recent speed test measurements."
+        },
+        "pendingRequests": {
+          "type": "array",
+          "description": "Bounded list of up to 20 pending device connection requests."
+        },
+        "securityEvents": {
+          "type": "array",
+          "description": "Bounded list of up to 40 security audit log entries."
+        },
+        "emergencyDispatchLog": {
+          "type": "array",
+          "description": "Bounded list of up to 25 emergency alert dispatches."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest saved update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "settingsProtected",
+        "theme",
+        "routerModel",
+        "firmwareVersion",
+        "firmwareUpToDate",
+        "gatewayIp",
+        "wanIp",
+        "uptimeHours",
+        "lastRestartAt",
+        "lastBackupAt",
+        "scheduleManualOverride",
+        "wifi",
+        "security",
+        "schedules",
+        "devices",
+        "speedHistory",
+        "pendingRequests",
+        "securityEvents",
+        "emergencyDispatchLog",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/userSettings/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserNetworkSettings"
+      },
+      "description": "Private per-user persistent network and router settings document keyed by Firebase Auth UID. Delete is permanently denied to guarantee settings cannot be erased."
+    }
+  }
+}

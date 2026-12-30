@@ -1,0 +1,200 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default Deny Everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isBoundedMapList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen && (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    function isValidWifiMap(wifi) {
+      return wifi is map
+        && wifi.keys().hasAll([
+          'ssid', 'password', 'hidden', 'enabled', 'security',
+          'band24Enabled', 'band5Enabled', 'channel24', 'channel5',
+          'guestEnabled', 'guestSsid', 'guestPassword',
+          'guestSpeedLimitMbps', 'maxPlanMbps'
+        ])
+        && wifi.keys().hasOnly([
+          'ssid', 'password', 'hidden', 'enabled', 'security',
+          'band24Enabled', 'band5Enabled', 'channel24', 'channel5',
+          'guestEnabled', 'guestSsid', 'guestPassword',
+          'guestSpeedLimitMbps', 'maxPlanMbps'
+        ])
+        && wifi.ssid is string && wifi.ssid.size() >= 1 && wifi.ssid.size() <= 64
+        && wifi.password is string && wifi.password.size() <= 128
+        && wifi.hidden is bool
+        && wifi.enabled is bool
+        && wifi.security is string && wifi.security.size() <= 32
+        && wifi.band24Enabled is bool
+        && wifi.band5Enabled is bool
+        && wifi.channel24 is string && wifi.channel24 in ['auto', '1', '6', '11']
+        && wifi.channel5 is string && wifi.channel5 in ['auto', '36', '44', '149']
+        && wifi.guestEnabled is bool
+        && wifi.guestSsid is string && wifi.guestSsid.size() <= 64
+        && wifi.guestPassword is string && wifi.guestPassword.size() <= 128
+        && wifi.guestSpeedLimitMbps is number && wifi.guestSpeedLimitMbps >= 0 && wifi.guestSpeedLimitMbps <= 10000
+        && wifi.maxPlanMbps is number && wifi.maxPlanMbps >= 1 && wifi.maxPlanMbps <= 100000;
+    }
+
+    function isValidEmergencyAlertsMap(ea) {
+      return ea is map
+        && ea.keys().hasAll([
+          'enabled', 'emailEnabled', 'emailAddress', 'smsEnabled',
+          'phoneNumber', 'triggerOnPinBruteforce', 'triggerOnNetworkIntrusion',
+          'triggerOnMacSpoofing'
+        ])
+        && ea.keys().hasOnly([
+          'enabled', 'emailEnabled', 'emailAddress', 'smsEnabled',
+          'phoneNumber', 'triggerOnPinBruteforce', 'triggerOnNetworkIntrusion',
+          'triggerOnMacSpoofing'
+        ])
+        && ea.enabled is bool
+        && ea.emailEnabled is bool
+        && ea.emailAddress is string && ea.emailAddress.size() <= 160
+        && ea.smsEnabled is bool
+        && ea.phoneNumber is string && ea.phoneNumber.size() <= 32
+        && ea.triggerOnPinBruteforce is bool
+        && ea.triggerOnNetworkIntrusion is bool
+        && ea.triggerOnMacSpoofing is bool;
+    }
+
+    function isValidSecurityMap(sec) {
+      return sec is map
+        && sec.keys().hasAll([
+          'accessPolicy', 'instantNotifications', 'alertSoundEnabled',
+          'wpsDisabled', 'remoteAdminDisabled', 'upnpDisabled',
+          'dnsProtectionEnabled', 'clientIsolationEnabled', 'pmfRequired',
+          'firewallIdsEnabled', 'tlsManagementOnly', 'macWhitelistEnabled',
+          'antiTamperLockEnabled', 'adminPin', 'emergencyAlerts'
+        ])
+        && sec.keys().hasOnly([
+          'accessPolicy', 'instantNotifications', 'alertSoundEnabled',
+          'wpsDisabled', 'remoteAdminDisabled', 'upnpDisabled',
+          'dnsProtectionEnabled', 'clientIsolationEnabled', 'pmfRequired',
+          'firewallIdsEnabled', 'tlsManagementOnly', 'macWhitelistEnabled',
+          'antiTamperLockEnabled', 'adminPin', 'emergencyAlerts'
+        ])
+        && sec.accessPolicy is string && sec.accessPolicy.size() <= 32
+        && sec.instantNotifications is bool
+        && sec.alertSoundEnabled is bool
+        && sec.wpsDisabled is bool
+        && sec.remoteAdminDisabled is bool
+        && sec.upnpDisabled is bool
+        && sec.dnsProtectionEnabled is bool
+        && sec.clientIsolationEnabled is bool
+        && sec.pmfRequired is bool
+        && sec.firewallIdsEnabled is bool
+        && sec.tlsManagementOnly is bool
+        && sec.macWhitelistEnabled is bool
+        && sec.antiTamperLockEnabled is bool
+        && sec.adminPin is string && sec.adminPin.size() >= 4 && sec.adminPin.size() <= 12
+        && isValidEmergencyAlertsMap(sec.emergencyAlerts);
+    }
+
+    // Validation Blueprint (Anti-Update-Gap)
+    function isValidUserNetworkSettings(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'settingsProtected', 'theme', 'routerModel',
+          'firmwareVersion', 'firmwareUpToDate', 'gatewayIp', 'wanIp',
+          'uptimeHours', 'lastRestartAt', 'lastBackupAt',
+          'scheduleManualOverride', 'wifi', 'security', 'schedules',
+          'devices', 'speedHistory', 'pendingRequests', 'securityEvents',
+          'emergencyDispatchLog', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'settingsProtected', 'theme', 'routerModel',
+          'firmwareVersion', 'firmwareUpToDate', 'gatewayIp', 'wanIp',
+          'uptimeHours', 'lastRestartAt', 'lastBackupAt',
+          'scheduleManualOverride', 'wifi', 'security', 'schedules',
+          'devices', 'speedHistory', 'pendingRequests', 'securityEvents',
+          'emergencyDispatchLog', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.settingsProtected is bool
+        && data.theme is string && data.theme.size() <= 16 && (data.theme == 'light' || data.theme == 'dark')
+        && data.routerModel is string && data.routerModel.size() <= 100
+        && data.firmwareVersion is string && data.firmwareVersion.size() <= 40
+        && data.firmwareUpToDate is bool
+        && data.gatewayIp is string && data.gatewayIp.size() <= 45
+        && data.wanIp is string && data.wanIp.size() <= 45
+        && data.uptimeHours is number && data.uptimeHours >= 0 && data.uptimeHours <= 1000000
+        && data.lastRestartAt is string && data.lastRestartAt.size() <= 40
+        && data.lastBackupAt is string && data.lastBackupAt.size() <= 64
+        && data.scheduleManualOverride is bool
+        && isValidWifiMap(data.wifi)
+        && isValidSecurityMap(data.security)
+        && isBoundedMapList(data.schedules, 25)
+        && isBoundedMapList(data.devices, 60)
+        && isBoundedMapList(data.speedHistory, 20)
+        && isBoundedMapList(data.pendingRequests, 20)
+        && isBoundedMapList(data.securityEvents, 40)
+        && isBoundedMapList(data.emergencyDispatchLog, 25)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Per-user saved network settings (strict PII isolation, delete permanently denied)
+    match /userSettings/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserNetworkSettings(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserNetworkSettings(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Save updated network settings or toggle protection lock
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'settingsProtected', 'theme', 'routerModel',
+            'firmwareVersion', 'firmwareUpToDate', 'gatewayIp', 'wanIp',
+            'uptimeHours', 'lastRestartAt', 'lastBackupAt',
+            'scheduleManualOverride', 'wifi', 'security', 'schedules',
+            'devices', 'speedHistory', 'pendingRequests', 'securityEvents',
+            'emergencyDispatchLog', 'updatedAt'
+          ])
+        );
+
+      // Permanent anti-erasure guarantee
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "مدار — إدارة الواي فاي والشبكة",
+  "description": "لوحة تحكم ذكية لإدارة شبكة الواي فاي، مراقبة وحظر الأجهزة المتصلة، قياس سرعة الإنترنت، وإخفاء الشبكة وتغيير اسمها.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
