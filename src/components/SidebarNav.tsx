@@ -9,6 +9,7 @@ import {
   Laptop,
   Lock,
   LogOut,
+  Radar,
   Save,
   ShieldCheck,
   Sparkles,
@@ -43,6 +44,7 @@ const NAV_ITEMS: {
 }[] = [
   { id: 'overview', label: 'نظرة عامة', icon: Activity },
   { id: 'wifi', label: 'إعدادات الواي فاي', icon: Wifi },
+  { id: 'radar', label: 'رادار الإشارة', icon: Radar },
   { id: 'schedule', label: 'جدولة الواي فاي', icon: Clock },
   { id: 'devices', label: 'الأجهزة المتصلة', icon: Laptop },
   { id: 'usage', label: 'استهلاك البيانات', icon: BarChart3 },

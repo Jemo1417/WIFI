@@ -5,7 +5,10 @@ import {
   computeRestartImpactSummary,
   formatRestartTimestamp,
   getRestartProgressPercent,
+  getStagesForPowerAction,
+  ROUTER_POWER_ON_STAGES,
   ROUTER_RESTART_STAGES,
+  ROUTER_SHUTDOWN_STAGES,
 } from './routerRestart';
 
 test('computes restart impact summary accurately from live network state', () => {
@@ -29,6 +32,16 @@ test('computes restart progress percentage safely across phases', () => {
   assert.equal(getRestartProgressPercent('running', 9, 4), 100);
   assert.equal(getRestartProgressPercent('done', 0, 4), 100);
   assert.equal(ROUTER_RESTART_STAGES.length, 4);
+});
+
+test('returns 4 distinct stages for restart, shutdown, and power_on actions', () => {
+  assert.equal(getStagesForPowerAction('restart'), ROUTER_RESTART_STAGES);
+  assert.equal(getStagesForPowerAction('shutdown'), ROUTER_SHUTDOWN_STAGES);
+  assert.equal(getStagesForPowerAction('power_on'), ROUTER_POWER_ON_STAGES);
+  assert.equal(ROUTER_SHUTDOWN_STAGES.length, 4);
+  assert.equal(ROUTER_POWER_ON_STAGES.length, 4);
+  assert.ok(ROUTER_SHUTDOWN_STAGES.every((s) => s.durationMs > 0));
+  assert.ok(ROUTER_POWER_ON_STAGES.every((s) => s.durationMs > 0));
 });
 
 test('formats restart timestamp in HH:MM 24-hour format', () => {

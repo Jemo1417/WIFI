@@ -1,6 +1,7 @@
 export type ActiveView =
   | 'overview'
   | 'wifi'
+  | 'radar'
   | 'schedule'
   | 'devices'
   | 'usage'

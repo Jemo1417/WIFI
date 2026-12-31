@@ -7,6 +7,8 @@ import {
   Eye,
   EyeOff,
   Lock,
+  Power,
+  PowerOff,
   RefreshCw,
   Router,
   ShieldAlert,
@@ -22,6 +24,8 @@ import {
   NetworkSummary,
 } from '../utils/networkLogic';
 import { ScheduleEvaluation } from '../utils/scheduleLogic';
+import { GatewayPingSample } from '../utils/gatewayMonitor';
+import { GatewayMonitorPanel } from './GatewayMonitorPanel';
 
 const ROUTER_IMAGE_SRC = '/src/assets/images/modern_wifi_router_1798664895882.jpg';
 
@@ -35,9 +39,19 @@ interface OverviewViewProps {
   onToggleWifiPower: () => void;
   onToggleHideNetwork: () => void;
   onRestartRouter: () => void;
+  onShutdownRouter: () => void;
+  onPowerOnRouter: () => void;
   onSimulateIncomingDevice: () => void;
   onResolvePending: (requestId: string, decision: 'allow' | 'block') => void;
   restarting: boolean;
+  pingSamples: GatewayPingSample[];
+  autoPingEnabled: boolean;
+  secondsUntilNextPing: number;
+  pingChecking: boolean;
+  simulatedWanOutage: boolean;
+  onToggleAutoPing: () => void;
+  onCheckGatewayNow: () => void;
+  onToggleSimulateWanOutage: () => void;
 }
 
 export function OverviewView({
@@ -50,9 +64,19 @@ export function OverviewView({
   onToggleWifiPower,
   onToggleHideNetwork,
   onRestartRouter,
+  onShutdownRouter,
+  onPowerOnRouter,
   onSimulateIncomingDevice,
   onResolvePending,
   restarting,
+  pingSamples,
+  autoPingEnabled,
+  secondsUntilNextPing,
+  pingChecking,
+  simulatedWanOutage,
+  onToggleAutoPing,
+  onCheckGatewayNow,
+  onToggleSimulateWanOutage,
 }: OverviewViewProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -201,35 +225,65 @@ export function OverviewView({
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
+              {!state.wifi.enabled && (
+                <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50/75 px-3.5 py-2.5 text-xs font-medium text-red-900 dark:border-red-900/60 dark:bg-red-950/35 dark:text-red-200">
+                  <PowerOff className="h-4 w-4 shrink-0 text-red-700 dark:text-red-400" />
+                  <span>النظام في وضع الإيقاف الكامل — البث اللاسلكي وجميع الأجهزة متوقفة.</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2 pt-1 sm:flex sm:flex-wrap sm:items-center">
                 <button
                   type="button"
                   onClick={() => onNavigate('wifi')}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 transition-colors whitespace-nowrap sm:w-auto dark:bg-blue-600 dark:hover:bg-blue-500"
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 transition-colors whitespace-nowrap dark:bg-blue-600 dark:hover:bg-blue-500"
                 >
-                  <SlidersHorizontal className="h-4 w-4" />
-                  <span>تغيير الاسم والـ IP والإعدادات</span>
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>الإعدادات والـ IP</span>
                 </button>
                 <button
                   type="button"
                   onClick={onRestartRouter}
                   disabled={restarting}
                   aria-label="إعادة تشغيل الشبكة والراوتر"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60 transition-colors whitespace-nowrap sm:w-auto dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60 transition-colors whitespace-nowrap dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
                   {isSettingsLocked ? (
-                    <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                    <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                   ) : (
-                    <RefreshCw className={`h-4 w-4 ${restarting ? 'animate-spin' : ''}`} />
+                    <RefreshCw className={`h-3.5 w-3.5 ${restarting ? 'animate-spin' : ''}`} />
                   )}
                   <span>
                     {restarting
-                      ? 'جارٍ إعادة التشغيل...'
+                      ? 'جارٍ التنفيذ...'
                       : isSettingsLocked
-                      ? 'إعادة تشغيل الشبكة (مقفل)'
+                      ? 'إعادة تشغيل (مقفل)'
                       : 'إعادة تشغيل الشبكة'}
                   </span>
                 </button>
+                {state.wifi.enabled ? (
+                  <button
+                    type="button"
+                    onClick={onShutdownRouter}
+                    disabled={restarting}
+                    aria-label="إيقاف جهاز الواي فاي بالكامل"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60 transition-colors whitespace-nowrap dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-900/50"
+                  >
+                    <PowerOff className="h-3.5 w-3.5" />
+                    <span>{isSettingsLocked ? 'إيقاف الجهاز (مقفل)' : 'إيقاف الجهاز بالكامل'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onPowerOnRouter}
+                    disabled={restarting}
+                    aria-label="تشغيل جهاز الواي فاي بالكامل"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 transition-colors whitespace-nowrap dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                  >
+                    <Power className="h-3.5 w-3.5" />
+                    <span>{isSettingsLocked ? 'تشغيل الجهاز (مقفل)' : 'تشغيل الجهاز بالكامل'}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -442,6 +496,20 @@ export function OverviewView({
           </p>
         </div>
       </section>
+
+      {/* Automated 60-Second Gateway Ping & WAN Monitor */}
+      <GatewayMonitorPanel
+        gatewayIp={state.gatewayIp}
+        wanIp={state.wanIp}
+        samples={pingSamples}
+        autoMonitorEnabled={autoPingEnabled}
+        secondsUntilNextCheck={secondsUntilNextPing}
+        checking={pingChecking}
+        simulatedOutage={simulatedWanOutage}
+        onToggleAutoMonitor={onToggleAutoPing}
+        onCheckNow={onCheckGatewayNow}
+        onToggleSimulateOutage={onToggleSimulateWanOutage}
+      />
 
       {/* Bottom 2-column operational strip */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

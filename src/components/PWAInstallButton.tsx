@@ -70,18 +70,19 @@ export function PWAInstallButton() {
             setShowGuide(true);
           }
         }}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-800 hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0 dark:border-blue-900/70 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/50"
+        aria-label={isInstallable && !isIOS ? 'تثبيت التطبيق' : 'تثبيت على الآيفون'}
+        className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-medium text-blue-800 hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0 sm:px-3 dark:border-blue-900/70 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/50"
       >
         {isInstallable && !isIOS ? (
           <>
             <Download className="h-3.5 w-3.5" />
-            <span>تثبيت التطبيق</span>
+            <span className="hidden sm:inline">تثبيت التطبيق</span>
           </>
         ) : (
           <>
             <Smartphone className="h-3.5 w-3.5" />
             <span className="hidden md:inline">تثبيت على الآيفون</span>
-            <span className="md:hidden">آيفون</span>
+            <span className="hidden sm:inline md:hidden">آيفون</span>
           </>
         )}
       </button>

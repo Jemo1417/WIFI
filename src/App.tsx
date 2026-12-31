@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BellRing, FileText, Menu, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
+import { BellRing, FileText, Menu, Moon, Power, Sun, Volume2, VolumeX } from 'lucide-react';
 import {
   ActiveView,
   BandKey,
@@ -62,6 +62,8 @@ import { DataUsageView } from './components/DataUsageView';
 import { SpeedTestView } from './components/SpeedTestView';
 import { SecurityView } from './components/SecurityView';
 import { SmartSearchView } from './components/SmartSearchView';
+import { SignalRadarView } from './components/SignalRadarView';
+import { WanOutageAlertBar } from './components/WanOutageAlertBar';
 import { AuditReportModal } from './components/AuditReportModal';
 import { RouterRestartModal } from './components/RouterRestartModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -73,13 +75,21 @@ import { MacSpoofingTestReport } from './utils/macSpoofingLab';
 import { LATEST_FIRMWARE_VERSION } from './utils/networkBackup';
 import {
   formatRestartTimestamp,
-  ROUTER_RESTART_STAGES,
+  getStagesForPowerAction,
+  RouterPowerAction,
   RouterRestartPhase,
 } from './utils/routerRestart';
+import {
+  GATEWAY_PING_INTERVAL_SEC,
+  GatewayPingSample,
+  MAX_PING_HISTORY,
+  runGatewayWanProbe,
+} from './utils/gatewayMonitor';
 
 const VIEW_TITLES: Record<ActiveView, string> = {
   overview: 'نظرة عامة',
   wifi: 'إعدادات الواي فاي',
+  radar: 'رادار الإشارة',
   schedule: 'جدولة الواي فاي',
   devices: 'الأجهزة المتصلة',
   usage: 'استهلاك البيانات',
@@ -105,6 +115,7 @@ export default function App() {
   const [notification, setNotification] = useState<ActiveNotification | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [restartModalOpen, setRestartModalOpen] = useState(false);
+  const [powerAction, setPowerAction] = useState<RouterPowerAction>('restart');
   const [restartPhase, setRestartPhase] = useState<RouterRestartPhase>('confirm');
   const [restartStepIndex, setRestartStepIndex] = useState(0);
   const [scanning, setScanning] = useState(false);
@@ -116,11 +127,18 @@ export default function App() {
     dateToDayKey(new Date())
   );
   const [simulatedTime, setSimulatedTime] = useState<string | null>(null);
+  const [pingSamples, setPingSamples] = useState<GatewayPingSample[]>([]);
+  const [autoPingEnabled, setAutoPingEnabled] = useState(true);
+  const [secondsUntilNextPing, setSecondsUntilNextPing] = useState(GATEWAY_PING_INTERVAL_SEC);
+  const [pingChecking, setPingChecking] = useState(false);
+  const [simulatedWanOutage, setSimulatedWanOutage] = useState(false);
   const incomingIndexRef = useRef(0);
   const restartTimersRef = useRef<number[]>([]);
   const cloudDocExistsRef = useRef(false);
   const cloudHydratedUidRef = useRef<string | null>(null);
   const lastSyncedSigRef = useRef<string>('');
+  const prevWanStatusRef = useRef<'online' | 'degraded' | 'offline'>('online');
+  const simulatedOutageRef = useRef(simulatedWanOutage);
   const latestStateRef = useRef(state);
   const latestThemeRef = useRef(theme);
   const latestProtectedRef = useRef(settingsProtected);
@@ -128,6 +146,7 @@ export default function App() {
   latestStateRef.current = state;
   latestThemeRef.current = theme;
   latestProtectedRef.current = settingsProtected;
+  simulatedOutageRef.current = simulatedWanOutage;
 
   useEffect(() => {
     return () => {
@@ -270,6 +289,119 @@ export default function App() {
     const timer = window.setInterval(() => setNowDate(new Date()), 30000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const executeGatewayProbe = async (overrideSimulateOutage?: boolean) => {
+    const curState = latestStateRef.current;
+    const useSimOutage =
+      overrideSimulateOutage !== undefined
+        ? overrideSimulateOutage
+        : simulatedOutageRef.current;
+    setPingChecking(true);
+    try {
+      const sample = await runGatewayWanProbe({
+        gatewayIp: curState.gatewayIp,
+        wifiEnabled: curState.wifi.enabled,
+        simulateOutage: useSimOutage,
+      });
+      setPingSamples((prev) => [...prev, sample].slice(-MAX_PING_HISTORY));
+      setSecondsUntilNextPing(GATEWAY_PING_INTERVAL_SEC);
+
+      const prevStatus = prevWanStatusRef.current;
+      prevWanStatusRef.current = sample.status;
+
+      if (sample.status === 'offline' && prevStatus !== 'offline') {
+        if (curState.security.alertSoundEnabled !== false) {
+          playSecurityAlertSound('critical');
+        }
+        setState((prev) => ({
+          ...prev,
+          securityEvents: [
+            {
+              id: `evt-wan-down-${Date.now()}`,
+              timestamp: sample.timestamp,
+              severity: 'critical' as const,
+              title: 'انقطاع اتصال الواصل الخارجي (WAN)',
+              detail: sample.reason,
+            },
+            ...prev.securityEvents,
+          ].slice(0, 30),
+        }));
+      } else if (sample.status !== 'offline' && prevStatus === 'offline') {
+        pushNotice({
+          id: `wan-recovered-${Date.now()}`,
+          title: 'تمت استعادة اتصال الواصل الخارجي (WAN)',
+          detail: `استجابة البوابة ${sample.gatewayMs ?? 2} ms · زمن استجابة WAN ${sample.wanRttMs ?? 12} ms.`,
+          severity: 'info',
+        });
+        setState((prev) => ({
+          ...prev,
+          securityEvents: [
+            {
+              id: `evt-wan-up-${Date.now()}`,
+              timestamp: sample.timestamp,
+              severity: 'info' as const,
+              title: 'استعادة اتصال الواصل الخارجي (WAN) بنجاح',
+              detail: `عادت استجابة البوابة (${prev.gatewayIp}) والإنترنت الخارجي بشكل مستقر.`,
+            },
+            ...prev.securityEvents,
+          ].slice(0, 30),
+        }));
+      }
+    } finally {
+      setPingChecking(false);
+    }
+  };
+
+  // Run initial Gateway Ping check on mount and respond immediately to real browser offline/online events
+  useEffect(() => {
+    void executeGatewayProbe();
+    const onOffline = () => void executeGatewayProbe();
+    const onOnline = () => void executeGatewayProbe();
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
+
+  // Re-probe immediately if router Wi-Fi power state changes after initial mount
+  const didMountWifiPingRef = useRef(false);
+  useEffect(() => {
+    if (!didMountWifiPingRef.current) {
+      didMountWifiPingRef.current = true;
+      return;
+    }
+    void executeGatewayProbe();
+  }, [state.wifi.enabled]);
+
+  // Automated 60-second Gateway Ping schedule + live 1-second countdown
+  useEffect(() => {
+    if (!autoPingEnabled) return;
+    const countdownTimer = window.setInterval(() => {
+      setSecondsUntilNextPing((prev) => {
+        if (prev <= 1) {
+          void executeGatewayProbe();
+          return GATEWAY_PING_INTERVAL_SEC;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(countdownTimer);
+  }, [autoPingEnabled]);
+
+  const handleToggleSimulateWanOutage = () => {
+    const nextSim = !simulatedWanOutage;
+    setSimulatedWanOutage(nextSim);
+    simulatedOutageRef.current = nextSim;
+    void executeGatewayProbe(nextSim);
+  };
+
+  const handleRestoreSimulatedWan = () => {
+    setSimulatedWanOutage(false);
+    simulatedOutageRef.current = false;
+    void executeGatewayProbe(false);
+  };
 
   const remainingLockSeconds = getRemainingLockSeconds(pinLockState, lockNowMs);
 
@@ -1072,66 +1204,135 @@ export default function App() {
     restartTimersRef.current = [];
   };
 
-  const handleRestartRouter = () => {
+  const handleOpenPowerModal = (action: RouterPowerAction) => {
     if (restarting) {
       setRestartModalOpen(true);
       return;
     }
     if (isSettingsLocked) {
       setActiveView('security');
-      notifyPinLocked('إعادة تشغيل الشبكة والراوتر');
+      notifyPinLocked(
+        action === 'shutdown'
+          ? 'إيقاف تشغيل جهاز الواي فاي بالكامل'
+          : action === 'power_on'
+          ? 'تشغيل جهاز الواي فاي بالكامل'
+          : 'إعادة تشغيل الشبكة والراوتر'
+      );
       return;
     }
+    setPowerAction(action);
     setRestartPhase('confirm');
     setRestartStepIndex(0);
     setRestartModalOpen(true);
   };
 
-  const handleConfirmRestartRouter = () => {
+  const handleRestartRouter = () => handleOpenPowerModal('restart');
+  const handleShutdownRouter = () => handleOpenPowerModal('shutdown');
+  const handlePowerOnRouter = () => handleOpenPowerModal('power_on');
+
+  const handleConfirmPowerAction = (action: RouterPowerAction) => {
     if (isSettingsLocked) {
       setRestartModalOpen(false);
       setActiveView('security');
-      notifyPinLocked('إعادة تشغيل الشبكة والراوتر');
+      notifyPinLocked(
+        action === 'shutdown'
+          ? 'إيقاف تشغيل جهاز الواي فاي بالكامل'
+          : action === 'power_on'
+          ? 'تشغيل جهاز الواي فاي بالكامل'
+          : 'إعادة تشغيل الشبكة والراوتر'
+      );
       return;
     }
+    const stages = getStagesForPowerAction(action);
     clearRestartTimers();
+    setPowerAction(action);
     setRestarting(true);
     setRestartPhase('running');
     setRestartStepIndex(0);
 
     let elapsed = 0;
-    ROUTER_RESTART_STAGES.forEach((stage, idx) => {
+    stages.forEach((stage, idx) => {
       elapsed += stage.durationMs;
-      const isLast = idx === ROUTER_RESTART_STAGES.length - 1;
+      const isLast = idx === stages.length - 1;
       const timerId = window.setTimeout(() => {
         if (!isLast) {
           setRestartStepIndex(idx + 1);
         } else {
-          const restartedAt = formatRestartTimestamp(new Date());
-          setRestartStepIndex(ROUTER_RESTART_STAGES.length);
+          const actionAt = formatRestartTimestamp(new Date());
+          setRestartStepIndex(stages.length);
           setRestartPhase('done');
           setRestarting(false);
-          setState((prev) => ({
-            ...prev,
-            uptimeHours: 0,
-            lastRestartAt: restartedAt,
-            securityEvents: [
-              {
-                id: `evt-restart-${Date.now()}`,
-                timestamp: restartedAt,
-                severity: 'info' as const,
-                title: 'تمت إعادة تشغيل الشبكة والراوتر بنجاح',
-                detail: `تم تفريغ ذاكرة DNS/ARP وتجديد DHCP واستعادة بث الشبكة ${prev.wifi.ssid} مع الإبقاء على قواعد الحماية والحظر.`,
-              },
-              ...prev.securityEvents,
-            ].slice(0, 30),
-          }));
-          pushNotice({
-            id: `restart-${Date.now()}`,
-            title: 'تمت إعادة تشغيل الشبكة بنجاح',
-            detail: `تم استئناف بث الشبكة ${state.wifi.ssid} وإعادة اتصال الأجهزة الموثوقة وتصفير عداد التشغيل.`,
-            severity: 'info',
-          });
+
+          if (action === 'shutdown') {
+            setState((prev) => ({
+              ...prev,
+              wifi: { ...prev.wifi, enabled: false },
+              uptimeHours: 0,
+              lastRestartAt: actionAt,
+              securityEvents: [
+                {
+                  id: `evt-shutdown-${Date.now()}`,
+                  timestamp: actionAt,
+                  severity: 'warning' as const,
+                  title: 'تم إيقاف تشغيل جهاز الواي فاي بالكامل',
+                  detail: `تم فصل جميع الأجهزة وإيقاف هوائيات البث للشبكة ${prev.wifi.ssid} مع حفظ الإعدادات وقواعد الحماية بأمان.`,
+                },
+                ...prev.securityEvents,
+              ].slice(0, 30),
+            }));
+            pushNotice({
+              id: `shutdown-${Date.now()}`,
+              title: 'تم إيقاف جهاز الواي فاي بالكامل',
+              detail: `جميع الأجهزة مفصولة والإعدادات محفوظة. يمكنك تشغيل الجهاز من زر الطاقة في أي وقت.`,
+              severity: 'warning',
+            });
+          } else if (action === 'power_on') {
+            setState((prev) => ({
+              ...prev,
+              wifi: { ...prev.wifi, enabled: true },
+              uptimeHours: 0,
+              lastRestartAt: actionAt,
+              securityEvents: [
+                {
+                  id: `evt-poweron-${Date.now()}`,
+                  timestamp: actionAt,
+                  severity: 'info' as const,
+                  title: 'تم تشغيل جهاز الواي فاي بالكامل بنجاح',
+                  detail: `تم إقلاع النظام وتشغيل بث الشبكة ${prev.wifi.ssid} وتفعيل جدار الحماية وإعادة ربط الأجهزة الموثوقة.`,
+                },
+                ...prev.securityEvents,
+              ].slice(0, 30),
+            }));
+            pushNotice({
+              id: `poweron-${Date.now()}`,
+              title: 'تم تشغيل جهاز الواي فاي بنجاح',
+              detail: `الشبكة ${state.wifi.ssid} متاحة الآن وتم استعادة الاتصال للأجهزة الموثوقة.`,
+              severity: 'info',
+            });
+          } else {
+            setState((prev) => ({
+              ...prev,
+              wifi: { ...prev.wifi, enabled: true },
+              uptimeHours: 0,
+              lastRestartAt: actionAt,
+              securityEvents: [
+                {
+                  id: `evt-restart-${Date.now()}`,
+                  timestamp: actionAt,
+                  severity: 'info' as const,
+                  title: 'تمت إعادة تشغيل الشبكة والراوتر بنجاح',
+                  detail: `تم تفريغ ذاكرة DNS/ARP وتجديد DHCP واستعادة بث الشبكة ${prev.wifi.ssid} مع الإبقاء على قواعد الحماية والحظر.`,
+                },
+                ...prev.securityEvents,
+              ].slice(0, 30),
+            }));
+            pushNotice({
+              id: `restart-${Date.now()}`,
+              title: 'تمت إعادة تشغيل الشبكة بنجاح',
+              detail: `تم استئناف بث الشبكة ${state.wifi.ssid} وإعادة اتصال الأجهزة الموثوقة وتصفير عداد التشغيل.`,
+              severity: 'info',
+            });
+          }
         }
       }, elapsed);
       restartTimersRef.current.push(timerId);
@@ -1247,13 +1448,13 @@ export default function App() {
 
         <div className="lg:pr-64">
           {/* Clean Contextual Top Bar */}
-          <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-xs sm:px-6 lg:px-8 dark:border-slate-800 dark:bg-slate-900/95">
-            <div className="flex items-center gap-3 min-w-0">
+          <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-xs sm:gap-4 sm:px-6 lg:px-8 dark:border-slate-800 dark:bg-slate-900/95">
+            <div className="flex items-center gap-2 min-w-0 sm:gap-3">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="فتح القائمة الجانبية"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
               >
                 <Menu className="h-5 w-5" />
               </button>
@@ -1270,7 +1471,30 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0 sm:gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  handleOpenPowerModal(state.wifi.enabled ? 'shutdown' : 'power_on')
+                }
+                aria-label="طاقة الجهاز — إيقاف أو إعادة تشغيل النظام"
+                title={
+                  state.wifi.enabled
+                    ? 'إيقاف أو إعادة تشغيل جهاز الواي فاي بالكامل'
+                    : 'تشغيل جهاز الواي فاي بالكامل'
+                }
+                className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  state.wifi.enabled
+                    ? 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-900/50'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50'
+                }`}
+              >
+                <Power className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">
+                  {state.wifi.enabled ? 'طاقة الجهاز' : 'تشغيل الجهاز'}
+                </span>
+              </button>
+
               <PWAInstallButton />
 
               <button
@@ -1332,16 +1556,27 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSimulateIncomingDevice}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                aria-label="اختبار تنبيه جهاز جديد"
+                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 <BellRing className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
                 <span className="hidden sm:inline">اختبار تنبيه جهاز جديد</span>
-                <span className="sm:hidden">تنبيه جديد</span>
               </button>
             </div>
           </header>
 
           <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+            <WanOutageAlertBar
+              latestSample={pingSamples[pingSamples.length - 1] ?? null}
+              gatewayIp={state.gatewayIp}
+              wanIp={state.wanIp}
+              checking={pingChecking}
+              simulatedOutage={simulatedWanOutage}
+              onRetryNow={() => void executeGatewayProbe()}
+              onRestoreSimulatedWan={handleRestoreSimulatedWan}
+              onRestartRouter={handleRestartRouter}
+            />
+
             <InstantAlertBanner
               notification={notification}
               onDismiss={() => setNotification(null)}
@@ -1360,9 +1595,19 @@ export default function App() {
                 onToggleWifiPower={handleToggleWifiPower}
                 onToggleHideNetwork={handleToggleHideNetwork}
                 onRestartRouter={handleRestartRouter}
+                onShutdownRouter={handleShutdownRouter}
+                onPowerOnRouter={handlePowerOnRouter}
                 onSimulateIncomingDevice={handleSimulateIncomingDevice}
                 onResolvePending={handleResolvePending}
                 restarting={restarting}
+                pingSamples={pingSamples}
+                autoPingEnabled={autoPingEnabled}
+                secondsUntilNextPing={secondsUntilNextPing}
+                pingChecking={pingChecking}
+                simulatedWanOutage={simulatedWanOutage}
+                onToggleAutoPing={() => setAutoPingEnabled((prev) => !prev)}
+                onCheckGatewayNow={() => void executeGatewayProbe()}
+                onToggleSimulateWanOutage={handleToggleSimulateWanOutage}
               />
             )}
 
@@ -1377,6 +1622,14 @@ export default function App() {
                 onUnlockWithPin={handleUnlockWithPin}
                 onLockNow={handleLockNow}
                 onSaveWifi={handleSaveWifi}
+              />
+            )}
+
+            {activeView === 'radar' && (
+              <SignalRadarView
+                wifi={state.wifi}
+                routerModel={state.routerModel}
+                theme={theme}
               />
             )}
 
@@ -1484,12 +1737,14 @@ export default function App() {
       />
       <RouterRestartModal
         open={restartModalOpen}
+        action={powerAction}
         phase={restartPhase}
         activeStepIndex={restartStepIndex}
         lastRestartAt={state.lastRestartAt}
         connectedCount={summary.connectedCount}
         state={state}
-        onConfirm={handleConfirmRestartRouter}
+        onChangeAction={setPowerAction}
+        onConfirm={handleConfirmPowerAction}
         onClose={handleCloseRestartModal}
       />
       <OfflineIndicator />

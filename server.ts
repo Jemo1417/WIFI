@@ -80,6 +80,11 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.get('/api/wan-ping', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json({ ok: true, serverTimeMs: Date.now() });
+  });
+
   app.post('/api/smart-search', async (req, res) => {
     try {
       const { query, imageBase64, imageMimeType, items } = req.body as {
